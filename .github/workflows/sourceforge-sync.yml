@@ -19,4 +19,4 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H git.code.sf.net >> ~/.ssh/known_hosts
-          git push --mirror ssh://aaravroybhattacharya-sketch@git.code.sf.net/p/arb-universal-ide/arb-universal-ide
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes" git push --mirror ssh://aaravroybhattac@git.code.sf.net/p/arb-universal-ide/code
