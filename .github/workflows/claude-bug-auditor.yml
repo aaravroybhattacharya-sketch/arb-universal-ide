@@ -27,18 +27,21 @@ jobs:
         with:
           node-version: '20'
 
+
       - name: Audit Changes for Bugs
         env:
-          ANTHROPIC_BASE_URL: "https://openrouter.ai"
+          ANTHROPIC_BASE_URL: "https://openrouter.ai/api"
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ""
           ANTHROPIC_MODEL: "openrouter/free"
           CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "true"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+        
+          PROMPT: |
+            Inspect the latest commit, PR diff, or release files for bugs, syntax errors, logic flaws, or security issues using GitHub context (${{ github.event_name }}, ${{ github.repository }}).
+            - For PRs (PR #${{ github.event.pull_request.number }}): Use the gh CLI to leave review comments detailing fixes.
+            - For pushes/releases: Use 'gh issue create' to log bugs with file and line details.
+            - If clean: Do nothing.
         run: |
-          npx -y @anthropic-ai/claude-code -p "Inspect the latest commit (git diff HEAD~1 HEAD), pull request diff, or release files for bugs, syntax errors, logic flaws, or security issues.
-          - Current GitHub event: ${{ github.event_name }}
-          - Repository: ${{ github.repository }}
-          - If this is a pull_request (PR #${{ github.event.pull_request.number }}) and you find bugs, use the gh CLI to leave review comments explaining the exact fix.
-          - If this is a push or release and you find a bug, use 'gh issue create' to open a GitHub Issue detailing the affected file, line numbers, and how to fix it.
-          - If everything looks clean, do nothing." --allowedTools "Bash(git:*),Bash(gh:*),Read,Glob,Grep"
+          npx -y @anthropic-ai/claude-code -p "$PROMPT" --allowedTools "Bash(git:*),Bash(gh:*),Read,Glob,Grep"
