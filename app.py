@@ -302,8 +302,14 @@ def safe_workspace_path(relative_path):
         return None
 
     clean_path = relative_path.strip()
+    if (
+        not clean_path
+        or clean_path.startswith(("/", "\\"))
+        or os.path.isabs(clean_path)
+        or (len(clean_path) >= 2 and clean_path[1] == ":" and clean_path[0].isalpha())
+    ):
+        return None
     clean_path = clean_path.replace("/", os.sep).replace("\\", os.sep)
-    clean_path = clean_path.lstrip("/\\")
 
     full_path = os.path.abspath(
         os.path.join(workspace_dir, os.path.normpath(clean_path))
