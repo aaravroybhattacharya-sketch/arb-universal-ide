@@ -16,19 +16,23 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 2
 
       - name: Audit Changes for Bugs
         uses: anthropics/claude-code-action@v1
         env:
-          ANTHROPIC_BASE_URL: "https://openrouter.ai/api"
+          ANTHROPIC_BASE_URL: "https://openrouter.ai"
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "true"
         with:
           anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          claude_args: '--model anthropic/claude-haiku-4.5'
+          claude_args: '--model openrouter/free'
           prompt: |
             Inspect the latest commit, pull request diff, or release files for bugs, syntax errors, logic flaws, or security issues.
             - If this is a pull request and you find bugs, leave inline review comments explaining the exact fix.
