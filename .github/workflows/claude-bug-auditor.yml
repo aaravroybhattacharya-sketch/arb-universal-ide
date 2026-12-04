@@ -27,24 +27,14 @@ jobs:
           git config user.name "claude-bot"
           git config user.email "claude-bot@://github.com"
       
-      - name: Run Claude Code via OpenRouter
-        uses: anthropics/claude-code-action@v1
-        with:
-          # Required to pass the action's startup check
-          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
-          show_full_output: true
-          prompt: |
-            Inspect the repository and any associated open issues or pull requests.
-            Identify bugs, failing checks, or requested changes, implement clean fixes,
-            run tests to verify, and open or update a Pull Request with your changes.
-        env:
-          ANTHROPIC_BASE_URL: https://openrouter.ai/api
-          # OpenRouter reads the key from ANTHROPIC_AUTH_TOKEN
-          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
-          ENABLE_TOOL_SEARCH: "false"
-          # Use OpenRouter's latest alias or a valid OpenRouter model slug
-          ANTHROPIC_MODEL: anthropic/claude-sonnet-latest
-          ANTHROPIC_DEFAULT_SONNET_MODEL: anthropic/claude-sonnet-latest
-          ANTHROPIC_DEFAULT_OPUS_MODEL: anthropic/claude-opus-latest
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropic/claude-haiku-latest
+      - name: Verify OpenRouter Connection
+        run: |
+          curl -sS -i https://openrouter.ai \
+            -H "Authorization: Bearer ${{ secrets.OPENROUTER_API_KEY }}" \
+            -H "Content-Type: application/json" \
+            -H "anthropic-version: 2023-06-01" \
+            -d '{
+              "model": "anthropic/claude-sonnet-4.6",
+              "max_tokens": 16,
+              "messages": [{"role": "user", "content": "hi"}]
+            }'
