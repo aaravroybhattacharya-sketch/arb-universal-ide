@@ -444,10 +444,9 @@ def parse_multi_file_output(raw_text, default_filename):
     for filename, content in matches:
         filename = filename.strip().replace("\\", "/").lstrip("/")
         content = re.sub(
-            r"^```[a-zA-Z0-9_+-]*\s*\n|```$",
+            r"\A```[a-zA-Z0-9_+-]*\s*\n|\n?```\Z",
             "",
             content.strip(),
-            flags=re.MULTILINE,
         ).strip()
 
         if filename:
@@ -455,10 +454,9 @@ def parse_multi_file_output(raw_text, default_filename):
 
     if not generated_files:
         content = re.sub(
-            r"^```[a-zA-Z0-9_+-]*\s*\n|```$",
+            r"\A```[a-zA-Z0-9_+-]*\s*\n|\n?```\Z",
             "",
             raw_text.strip(),
-            flags=re.MULTILINE,
         ).strip()
         generated_files[default_filename] = content
 
