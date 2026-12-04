@@ -1,35 +1,49 @@
-name: Free Claude Assistant
+name: Claude Auto-Fix Issues & PRs
 
 on:
+  issues:
+    types: [opened, labeled]
   issue_comment:
     types: [created]
+  pull_request:
+    types: [opened, synchronize]
   pull_request_review_comment:
     types: [created]
-  issues:
-    types: [opened, assigned]
+  workflow_dispatch: # Allows manual runs from the Actions tab
 
 jobs:
-  claude-assistant:
+  claude-fix:
+    # Runs automatically on new issues/PRs, or whenever you comment @claude
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'issues' ||
+      github.event_name == 'pull_request' ||
+      contains(github.event.comment.body, '@claude')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
       issues: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      id-token: write
 
-      - name: Run Claude via Free OpenRouter
-        uses: anthropics/claude-code-action@v1
-        env:
-          ANTHROPIC_BASE_URL: "https://openrouter.ai/api"
-          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
-          ANTHROPIC_API_KEY: ""
-          ANTHROPIC_MODEL: "openrouter/free"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Run Claude Code via OpenRouter
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Required to pass the action's launch check
+          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          prompt: |
+            Inspect the repository and any associated open issues or pull requests.
+            Identify bugs, failing checks, or requested changes, implement clean fixes,
+            run tests to verify, and open or update a Pull Request with your changes.
+        env:
+          # Routes all Claude Code traffic through OpenRouter
+          ANTHROPIC_BASE_URL: https://openrouter.ai/api
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          # Optional: Pin a specific OpenRouter model slug
+          ANTHROPIC_MODEL: anthropic/claude-sonnet-4-6
