@@ -26,23 +26,22 @@ jobs:
         run: |
           git config user.name "claude-bot"
           git config user.email "claude-bot@://github.com"
-      - name: Fix Issue with Claude
+      - name: Run Claude Code via OpenRouter
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          show_full_output: true
+          prompt: |
+            Inspect the repository and any associated open issues or pull requests.
+            Identify bugs, failing checks, or requested changes, implement clean fixes,
+            run tests to verify, and open or update a Pull Request with your changes.
         env:
-          ANTHROPIC_BASE_URL: "https://openrouter.ai"
-          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
-          ANTHROPIC_API_KEY: ""
-          ANTHROPIC_MODEL: "openrouter/free"
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "true"
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PROMPT: |
-            Fix GitHub Issue #${{ github.event.issue.number }} in ${{ github.repository }}.
-            Title: ${{ github.event.issue.title }}
-            Description: ${{ github.event.issue.body }}
-
-            Steps to follow:
-            1. Create and switch to a new branch named fix/issue-${{ github.event.issue.number }}.
-            2. Find and fix all errors or bugs described in the issue.
-            3. Commit your changes and push the branch to origin.
-            4. Run 'gh pr create --fill --body "Closes #${{ github.event.issue.number }}"' to open a Pull Request.
-        run: |
-          npx -y @anthropic-ai/claude-code -p "$PROMPT" --allowedTools "Bash(git:*),Bash(gh:*),Read,Edit,Write,Glob,Grep"
+          ANTHROPIC_BASE_URL: https://openrouter.ai
+          ANTHROPIC_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_AUTH_TOKEN: ""
+          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
+          ENABLE_TOOL_SEARCH: "false"
+          ANTHROPIC_MODEL: anthropic/claude-sonnet-4.6
+          ANTHROPIC_DEFAULT_SONNET_MODEL: anthropic/claude-sonnet-4.6
+          ANTHROPIC_DEFAULT_OPUS_MODEL: anthropic/claude-sonnet-4.6
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropic/claude-haiku-4.5
