@@ -3,6 +3,7 @@ name: Claude Issue Fixer
 on:
   issues:
     types: [assigned, labeled]
+
 jobs:
   fix-issue:
     if: github.event.action == 'assigned' || github.event.label.name == 'claude-fix'
@@ -11,37 +12,30 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
+      id-token: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: Configure Git identity
         run: |
           git config user.name "claude-bot"
-          git config user.email "claude-bot@://github.com"
-      
+          git config user.email "claude-bot@https://github.com"
       - name: Run Claude Code via OpenRouter
         uses: anthropics/claude-code-action@v1
         with:
-          # Dummy value satisfies the action's input check without sending x-api-key
-          anthropic_api_key: "sk-ant-placeholder"
+          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
           show_full_output: true
           claude_args: "--model anthropic/claude-sonnet-4.6"
           prompt: |
-            Inspect the repository and any associated open issues or pull requests.
-            Identify bugs, failing checks, or requested changes, implement clean fixes,
-            run tests to verify, and open or update a Pull Request with your changes.
+            Inspect the repository and address open issues, bugs, or failing checks.
         env:
           ANTHROPIC_BASE_URL: https://openrouter.ai
-          # Must be blank so Claude Code uses ANTHROPIC_AUTH_TOKEN (Bearer) instead of x-api-key
-          ANTHROPIC_API_KEY: ""
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
-          ENABLE_TOOL_SEARCH: "false"
