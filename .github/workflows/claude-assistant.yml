@@ -5,19 +5,18 @@ on:
     types: [opened, labeled]
   issue_comment:
     types: [created]
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize]
   pull_request_review_comment:
     types: [created]
-  workflow_dispatch: # Allows manual runs from the Actions tab
+  workflow_dispatch:
 
 jobs:
   claude-fix:
-    # Runs automatically on new issues/PRs, or whenever you comment @claude
     if: |
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'issues' ||
-      github.event_name == 'pull_request' ||
+      github.event_name == 'pull_request_target' ||
       contains(github.event.comment.body, '@claude')
     runs-on: ubuntu-latest
     permissions:
@@ -25,25 +24,13 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Run Claude Code via OpenRouter
-        uses: anthropics/claude-code-action@v1
-        with:
-          # Required to pass the action's launch check
-          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
-          prompt: |
-            Inspect the repository and any associated open issues or pull requests.
-            Identify bugs, failing checks, or requested changes, implement clean fixes,
-            run tests to verify, and open or update a Pull Request with your changes.
-        env:
-          # Routes all Claude Code traffic through OpenRouter
-          ANTHROPIC_BASE_URL: https://openrouter.ai/api
-          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
-          # Optional: Pin a specific OpenRouter model slug
-          ANTHROPIC_MODEL: anthropic/claude-sonnet-4-6
+      - name: Configure Git identity
+        run: |
+          git config user.name "claude-bot"
+          git config user.email "claude-bot@https://github.com"
