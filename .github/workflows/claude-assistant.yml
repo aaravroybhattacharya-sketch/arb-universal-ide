@@ -34,3 +34,13 @@ jobs:
         run: |
           git config user.name "claude-bot"
           git config user.email "claude-bot@https://github.com"
+      - name: Run Claude Code via OpenRouter
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          prompt: |
+            [Prompt instructions to inspect repo, fix bugs, and manage PRs]
+        env:
+          ANTHROPIC_BASE_URL: https://openrouter.ai
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_MODEL: anthropic/claude-sonnet-4-6
