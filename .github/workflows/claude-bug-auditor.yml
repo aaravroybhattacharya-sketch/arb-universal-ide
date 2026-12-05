@@ -32,10 +32,10 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
-          show_full_output: true
-          claude_args: "--model anthropic/claude-sonnet-4.6"
+          claude_args: "--model anthropic/claude-sonnet-4"
           prompt: |
-            Inspect the repository and address open issues, bugs, or failing checks.
+            Inspect the repository and address open issues or bugs.
         env:
-          ANTHROPIC_BASE_URL: https://openrouter.ai
+          ANTHROPIC_BASE_URL: https://openrouter.ai/api
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          ENABLE_TOOL_SEARCH: "false"
