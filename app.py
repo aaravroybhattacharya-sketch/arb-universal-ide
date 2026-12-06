@@ -447,7 +447,6 @@ def parse_multi_file_output(raw_text, default_filename):
             r"^```[a-zA-Z0-9_+-]*\s*\n|```$",
             "",
             content.strip(),
-            flags=re.MULTILINE,
         ).strip()
 
         if filename:
@@ -458,7 +457,6 @@ def parse_multi_file_output(raw_text, default_filename):
             r"^```[a-zA-Z0-9_+-]*\s*\n|```$",
             "",
             raw_text.strip(),
-            flags=re.MULTILINE,
         ).strip()
         generated_files[default_filename] = content
 
