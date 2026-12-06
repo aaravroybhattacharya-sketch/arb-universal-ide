@@ -39,9 +39,6 @@ def ask_ai(messages, max_tokens=8000, temperature=0.1, retries=4):
     if not API_KEY:
         raise SystemExit("AI_API_KEY is empty. Add your Gemini key as a *repository secret* named exactly "
                          "GEMINI_API_KEY (Settings > Secrets and variables > Actions).")
-    if "generativelanguage" in BASE_URL and not API_KEY.startswith("AIza"):
-        raise SystemExit(f"GEMINI_API_KEY does not look like a Gemini key (length {len(API_KEY)}, "
-                         "should start with 'AIza'). Re-paste it as the secret value.")
     body = json.dumps({
         "model": MODEL,
         "messages": messages,
