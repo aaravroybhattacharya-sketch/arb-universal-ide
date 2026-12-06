@@ -1,6 +1,6 @@
-name: Claude Fix
+name: Gemini Fix
 
-# When an issue receives the `claude` label, the AI writes a fix and opens a pull request.
+# When an issue receives the `gemini` label, the AI writes a fix and opens a pull request.
 on:
   issues:
     types: [labeled]
@@ -11,12 +11,12 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: claude-fix-${{ github.event.issue.number }}
+  group: gemini-fix-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   fix:
-    if: github.event.label.name == 'claude'
+    if: github.event.label.name == 'gemini'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,9 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Fix the issue with Claude
+      - name: Fix the issue with Gemini
         working-directory: .github/scripts
-        run: python claude_fix.py
+        run: python gemini_fix.py
         env:
           AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL }}
