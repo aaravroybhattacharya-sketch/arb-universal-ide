@@ -1,4 +1,4 @@
-name: Claude Scan
+name: Gemini Scan
 
 # An AI model (Gemini by default) reads the repository and opens an issue for each new bug it finds.
 on:
@@ -14,7 +14,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: claude-scan
+  group: gemini-scan
   cancel-in-progress: true
 
 jobs:
@@ -26,9 +26,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Scan with Claude
+      - name: Scan with Gemini
         working-directory: .github/scripts
-        run: python claude_scan.py
+        run: python gemini_scan.py
         env:
           AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL }}
