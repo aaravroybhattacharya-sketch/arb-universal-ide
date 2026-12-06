@@ -12,7 +12,10 @@ import urllib.request
 # Override with repository *variables* AI_BASE_URL / AI_MODEL (Settings > Secrets and variables > Actions).
 BASE_URL = os.environ.get("AI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta/openai"
 API_URL = BASE_URL.rstrip("/") + "/chat/completions"
-MODEL = os.environ.get("AI_MODEL") or "gemini-2.5-flash"
+# Models are tried in order; if one is unavailable for your account the next is used.
+# Set the repository variable AI_MODEL (comma-separated allowed) to override.
+MODELS = [m.strip() for m in (os.environ.get("AI_MODEL") or "gemini-3.5-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+MODEL = MODELS[0]  # updated to the model that actually answered
 # Strip whitespace/newlines and stray quotes that sneak in when pasting a secret.
 API_KEY = os.environ.get("AI_API_KEY", "").strip().strip("\"'").strip()
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
@@ -34,41 +37,45 @@ def log(*a):
 
 
 # ------------------------------------------------------------------ AI provider
-def ask_ai(messages, max_tokens=8000, temperature=0.1, retries=4):
-    """Send a chat completion request to the configured provider and return the reply text."""
+def ask_ai(messages, max_tokens=8000, temperature=0.1, retries=3):
+    """Send a chat completion request, falling back through MODELS, and return the reply text."""
+    global MODEL
     if not API_KEY:
         raise SystemExit("AI_API_KEY is empty. Add your Gemini key as a *repository secret* named exactly "
                          "GEMINI_API_KEY (Settings > Secrets and variables > Actions).")
-    body = json.dumps({
-        "model": MODEL,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-    }).encode()
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
-    last = None
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=300) as r:
-                data = json.load(r)
-            if isinstance(data, list):
-                data = data[0]
-            if "error" in data:
-                raise RuntimeError(data["error"])
-            return data["choices"][0]["message"]["content"] or ""
-        except urllib.error.HTTPError as e:
-            last = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
-            if e.code not in (408, 429, 500, 502, 503, 504):
-                break
-        except Exception as e:  # network hiccup, bad payload, ...
-            last = str(e)
-        time.sleep(15 * (attempt + 1))  # free tiers rate-limit per minute, so back off generously
-    raise RuntimeError(f"AI request failed ({ai_name()}): {last}")
-
-
-def ai_name():
-    return f"{MODEL} @ {BASE_URL}"
+    errors = []
+    for model in MODELS:
+        body = json.dumps({
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }).encode()
+        for attempt in range(retries):
+            try:
+                req = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    data = json.load(r)
+                if isinstance(data, list):
+                    data = data[0]
+                if "error" in data:
+                    raise RuntimeError(data["error"])
+                text = data["choices"][0]["message"]["content"] or ""
+                MODEL = model
+                return text
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode(errors="replace")[:300]
+                if e.code == 401:
+                    raise RuntimeError(f"The provider rejected the API key (HTTP 401): {detail}")
+                errors.append(f"{model}: HTTP {e.code}: {detail}")
+                if e.code not in (408, 429, 500, 502, 503, 504):
+                    break  # model-specific problem (400/403/404): go to the next model
+            except Exception as e:  # network hiccup, bad payload, ...
+                errors.append(f"{model}: {e}")
+            time.sleep(15 * (attempt + 1))  # free tiers rate-limit per minute, so back off generously
+        log(f"model {model} did not work, trying the next one")
+    raise RuntimeError("AI request failed for every model:\n" + "\n".join(errors[-4:]))
 
 
 def parse_json(text):
