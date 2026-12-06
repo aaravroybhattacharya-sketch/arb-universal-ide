@@ -1,4 +1,4 @@
-"""Fix a GitHub issue with Claude: apply exact-match edits, then open a pull request."""
+"""Fix a GitHub issue with Gemini: apply exact-match edits, then open a pull request."""
 import os
 import subprocess
 import sys
@@ -140,13 +140,13 @@ def main():
         ]
     else:
         comment("I tried to fix this but my edits could not be applied cleanly:\n\n- "
-                + "\n- ".join(errors) + "\n\nRe-add the `claude` label to try again.")
+                + "\n- ".join(errors) + "\n\nRe-add the `gemini` label to try again.")
         sys.exit(1)
 
     default_branch = ai.gh("GET", f"/repos/{ai.REPO}")["default_branch"]
-    branch = f"claude/issue-{ISSUE}"
-    git("config", "user.name", "claude-bot")
-    git("config", "user.email", "claude-bot@users.noreply.github.com")
+    branch = f"gemini/issue-{ISSUE}"
+    git("config", "user.name", "gemini-bot")
+    git("config", "user.email", "gemini-bot@users.noreply.github.com")
     git("checkout", "-B", branch)
     git("add", "-A")
     git("commit", "-m", f"Fix #{ISSUE}: {issue['title'][:60]}")
