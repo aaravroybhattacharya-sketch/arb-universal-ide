@@ -1,4 +1,4 @@
-"""Scan the repository with Claude and open an issue for each new, real bug."""
+"""Scan the repository with Gemini and open an issue for each new, real bug."""
 import hashlib
 import os
 import re
@@ -40,7 +40,7 @@ def existing_issues():
             if "pull_request" in it:
                 continue
             titles.append(it["title"])
-            m = re.search(r"claude-fingerprint: ([0-9a-f]{12})", it.get("body") or "")
+            m = re.search(r"gemini-fingerprint: ([0-9a-f]{12})", it.get("body") or "")
             if m:
                 prints.add(m.group(1))
     return titles, prints
@@ -71,8 +71,8 @@ def main():
     found.sort(key=lambda b: SEVERITY_ORDER.get(str(b.get("severity")).lower(), 3))
 
     ai.ensure_label("bug", "d73a4a", "Something isn't working")
-    ai.ensure_label("claude-found", "7057ff", "Found by the AI scanner")
-    ai.ensure_label("claude", "0e8a16", "Add this label to have Claude fix the issue")
+    ai.ensure_label("gemini-found", "7057ff", "Found by the AI scanner")
+    ai.ensure_label("gemini", "0e8a16", "Add this label to have Gemini fix the issue")
 
     sha = os.environ.get("GITHUB_SHA", "main")
     created = 0
@@ -90,11 +90,11 @@ def main():
             f"**Location:** [`{loc}`]({link})\n\n"
             f"### What's wrong\n{b.get('description', '')}\n\n"
             f"### Suggested fix\n{b.get('suggested_fix', '')}\n\n"
-            "---\n_Found automatically by the AI scanner. Add the `claude` label to have it fixed in a pull request._\n"
-            f"<!-- claude-fingerprint: {fp} -->"
+            "---\n_Found automatically by the AI scanner. Add the `gemini` label to have it fixed in a pull request._\n"
+            f"<!-- gemini-fingerprint: {fp} -->"
         )
         ai.gh("POST", f"/repos/{ai.REPO}/issues",
-              {"title": b["title"][:200], "body": body, "labels": ["bug", "claude-found"]})
+              {"title": b["title"][:200], "body": body, "labels": ["bug", "gemini-found"]})
         prints.add(fp)
         created += 1
         ai.log(f"opened issue: {b['title']}")
