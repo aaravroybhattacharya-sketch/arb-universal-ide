@@ -1080,13 +1080,14 @@ def generation_worker(user_prompt, target_language):
 
             written_files.append(relative_path)
 
-        code_text.delete("1.0", tk.END)
-        code_text.insert(
-            "1.0",
-            next(iter(safe_generated_files.values())),
-        )
+        initial_code = next(iter(safe_generated_files.values()))
 
-        refresh_file_tree()
+        def update_editor_and_files():
+            code_text.delete("1.0", tk.END)
+            code_text.insert("1.0", initial_code)
+            refresh_file_tree()
+
+        root.after(0, update_editor_and_files)
 
         entry_file = next(
             (
@@ -1186,7 +1187,7 @@ def generation_worker(user_prompt, target_language):
                     with open(full_path, "w", encoding="utf-8") as file_handle:
                         file_handle.write(content)
 
-                refresh_file_tree()
+                root.after(0, refresh_file_tree)
 
                 stdout, stderr, return_code = execute_program(
                     target_language,
