@@ -54,31 +54,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
+          rm -rf wiki
+          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+
+          cd wiki
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp ../Latest-Release.md Latest-Release.md
 
-          if git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki-repo; then
-            cd wiki-repo
-            cp ../Latest-Release.md Latest-Release.md
-
-            if [ -z "$(git status --porcelain -- Latest-Release.md)" ]; then
-              echo "Wiki page is already up to date."
-              exit 0
-            fi
-
-            git add Latest-Release.md
-            git commit -m "Update latest release wiki page"
-            git push origin HEAD:master
-          else
-            echo "::warning::The GitHub wiki has not been initialized. Updating the repository-hosted release page instead."
-            mkdir -p docs
-            cp Latest-Release.md docs/Latest-Release.md
-
-            if [ -n "$(git status --porcelain -- docs/Latest-Release.md)" ]; then
-              git add docs/Latest-Release.md
-              git commit -m "Update latest release page"
-              git push origin HEAD:main
-            else
-              echo "Repository-hosted release page is already up to date."
-            fi
+          if [ -z "$(git status --porcelain -- Latest-Release.md)" ]; then
+            echo "Wiki page is already up to date."
+            exit 0
           fi
+
+          git add Latest-Release.md
+          git commit -m "Update latest release wiki page"
+          git push origin HEAD:master
