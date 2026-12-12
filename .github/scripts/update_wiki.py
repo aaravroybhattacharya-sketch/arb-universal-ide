@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import sys
 import urllib.request
 
@@ -79,6 +78,7 @@ def update_readme(path, release):
         readme = readme_file.read()
 
     tag = release["tag_name"]
+    name = release.get("name") or tag
     release_url = release["html_url"]
     installer_url = release_url
     installer_name = "Windows Installer"
@@ -93,14 +93,15 @@ def update_readme(path, release):
         (r'^# ARB Universal IDE .*$', f"# ARB Universal IDE {tag}"),
         (
             r'^📦 \*\*Latest Release:\*\* .*',
-            f"📦 **Latest Release:** [Download {tag} {installer_name}]({installer_url}) "
-            f"• [Release Notes](docs/Latest-Release.md)",
+            f"📦 **Latest Release:** [Download {tag} {installer_name}]({installer_url})",
         ),
         (
             r"^## ✨ What's New in .*$",
             f"## ✨ What's New in {tag}",
         ),
     ]
+
+    import re
 
     for pattern, replacement in lines:
         readme, count = re.subn(
