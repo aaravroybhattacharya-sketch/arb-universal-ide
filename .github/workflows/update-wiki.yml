@@ -1,0 +1,53 @@
+name: Update Latest Release Wiki
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-release-wiki
+  cancel-in-progress: false
+
+jobs:
+  update-wiki:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate latest release page
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python .github/scripts/update_wiki.py Latest-Release.md
+
+      - name: Update wiki
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          rm -rf wiki
+          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+
+          cd wiki
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp ../Latest-Release.md Latest-Release.md
+
+          if [ -z "$(git status --porcelain -- Latest-Release.md)" ]; then
+            echo "Wiki page is already up to date."
+            exit 0
+          fi
+
+          git add Latest-Release.md
+          git commit -m "Update latest release wiki page"
+          git push origin HEAD:master
