@@ -73,8 +73,71 @@ def release_markdown(release):
     return "\n".join(lines) + "\n"
 
 
+def update_readme(path, release):
+    with open(path, "r", encoding="utf-8") as readme_file:
+        readme = readme_file.read()
+
+    tag = release["tag_name"]
+    name = release.get("name") or tag
+    release_url = release["html_url"]
+    installer_url = release_url
+    installer_name = "Windows Installer"
+
+    for asset in release.get("assets") or []:
+        if asset["name"].lower().endswith(".exe"):
+            installer_url = asset["browser_download_url"]
+            installer_name = asset["name"]
+            break
+
+    lines = [
+        (r'^# ARB Universal IDE .*$', f"# ARB Universal IDE {tag}"),
+        (
+            r'^📦 \*\*Latest Release:\*\* .*',
+            f"📦 **Latest Release:** [Download {tag} {installer_name}]({installer_url})",
+        ),
+        (
+            r"^## ✨ What's New in .*$",
+            f"## ✨ What's New in {tag}",
+        ),
+    ]
+
+    import re
+
+    for pattern, replacement in lines:
+        readme, count = re.subn(
+            pattern,
+            replacement,
+            readme,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if count == 0:
+            continue
+
+    readme = re.sub(
+        r"1\. Download \*\*`ARB_Universal_IDE\.exe`\*\* "
+        r"from the \[Releases Page\]\([^)]*\)\.",
+        f"1. Download **`{installer_name}`** "
+        f"from the [Releases Page]({release_url}).",
+        readme,
+        count=1,
+        flags=re.MULTILINE,
+    )
+
+    with open(path, "w", encoding="utf-8") as readme_file:
+        readme_file.write(readme)
+
+
 def main():
     repository = os.environ["GITHUB_REPOSITORY"]
+
+    if len(sys.argv) > 2 and sys.argv[1] == "--update-readme":
+        release = release_from_event()
+        if release is None:
+            release = github_get(f"/repos/{repository}/releases/latest")
+        update_readme(sys.argv[2], release)
+        return
+
     output = sys.argv[1] if len(sys.argv) > 1 else "Latest-Release.md"
 
     release = release_from_event()
