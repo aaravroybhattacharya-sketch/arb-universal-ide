@@ -5,7 +5,7 @@
 ARB Universal IDE turns plain-English instructions into working, multi-file code across **8 programming languages** with zero API keys, cloud accounts, or rate limits.
 
 🌐 **Website:** [arb-universal-ide.vercel.app](https://arb-universal-ide.vercel.app)  
-📦 **Latest Release:** [Download v2.0.0 Windows Installer](https://github.com)  
+📦 **Latest Release:** [Download v2.0.0 ARB_Universal_IDE.exe](https://github.com/aaravroybhattacharya-sketch/arb-universal-ide/releases/download/v2.0.0/ARB_Universal_IDE.exe)
 🐍 **PyPI:** [arb-universal-ide](https://pypi.org)
 
 ---
@@ -23,7 +23,7 @@ ARB Universal IDE turns plain-English instructions into working, multi-file code
 ## 🚀 Installation
 
 ### Option 1: Windows Standalone Installer (Recommended)
-1. Download **`ARB_Universal_IDE.exe`** from the [Releases Page](https://github.com).
+1. Download **`ARB_Universal_IDE.exe`** from the [Releases Page](https://github.com/aaravroybhattacharya-sketch/arb-universal-ide/releases/tag/v2.0.0).
 2. Run the installer and launch **ARB Universal IDE** from your Start Menu or Desktop.
 
 ### Option 2: Run via Python (Windows, macOS & Linux)
