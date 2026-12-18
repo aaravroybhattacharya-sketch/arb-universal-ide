@@ -21,21 +21,33 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies
+      - name: Install build tools
         run: |
           python -m pip install --upgrade pip
-          pip install llama-cpp-python --extra-index-url https://github.io
-          pip install huggingface-hub pyinstaller
+          python -m pip install pyinstaller
 
       - name: Build with PyInstaller
         run: |
-          pyinstaller --noconfirm --onedir --windowed --name app --collect-all llama_cpp app.py
+          pyinstaller --noconfirm --clean --onedir --windowed --name app --icon icon/arb_icon.ico app.py
 
-      - name: Build Installer with Inno Setup
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows installer
+        shell: pwsh
         run: |
-          iscc setup.iss
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
+          & $compiler setup.iss
 
-      - name: Upload Release Asset
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: installer_output/ARB_Universal_IDE.exe
+          if-no-files-found: error
+
+      - name: Upload GitHub release asset
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -46,6 +58,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     environment: pypi
     permissions:
+      contents: read
       id-token: write
 
     steps:
@@ -56,19 +69,21 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Stage the PyPI source distribution
+        run: |
+          mkdir pypi-staging
+          cp app.py dependency_manager.py README.md LICENSE.md pypi-staging/
+          cp pypi/pyproject.toml pypi-staging/pyproject.toml
+
       - name: Build package
         run: |
           python -m pip install --upgrade pip build
-          python -m build
+          python -m build pypi-staging --outdir dist-pypi
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
-
-      - name: Upload Installer Artifact
-        uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
-          path: installer_output/ARB_Universal_IDE.exe
+          packages-dir: dist-pypi/
 
   publish-sourceforge:
     needs: build-windows
@@ -77,18 +92,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
         with:
           name: windows-installer
+          path: release-artifact
 
-      - name: Upload Installer & README to SourceForge
+      - name: Upload installer and README to SourceForge
         env:
           SSH_KEY: ${{ secrets.SF_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          rsync -avz -e "ssh -o StrictHostKeyChecking=no" ARB_Universal_IDE.exe README.md \
+          rsync -avz -e "ssh -o StrictHostKeyChecking=no" release-artifact/ARB_Universal_IDE.exe README.md \
             ${{ secrets.SF_USERNAME }}@frs.sourceforge.net:/home/frs/project/${{ secrets.SF_PROJECT }}/${{ github.ref_name }}/
           rsync -avz -e "ssh -o StrictHostKeyChecking=no" README.md \
             ${{ secrets.SF_USERNAME }}@frs.sourceforge.net:/home/frs/project/${{ secrets.SF_PROJECT }}/
