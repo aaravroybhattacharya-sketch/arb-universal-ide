@@ -1,23 +1,32 @@
+#define AppName "ARB Universal IDE"
+#define AppVersion "2.1.0"
+#define AppPublisher "ARB Universal IDE"
+#define AppExeName "app.exe"
+
 [Setup]
-AppName=ARB Universal IDE
-AppVersion=2.0.0
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\ARB Universal IDE
-DefaultGroupName=ARB Universal IDE
+DefaultGroupName={#AppName}
+UninstallDisplayIcon={app}\{#AppExeName}
 OutputDir=installer_output
 OutputBaseFilename=ARB_Universal_IDE
 SetupIconFile=icon\arb_icon.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-Compression=lzma
+Compression=lzma2
 SolidCompression=yes
+WizardStyle=modern
+PrivilegesRequired=admin
 
 [Files]
 Source: "dist\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "icon\arb_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ARB Universal IDE"; Filename: "{app}\app.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\ARB Universal IDE"; Filename: "{app}\app.exe"; WorkingDir: "{app}"
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\app.exe"; Description: "Launch ARB Universal IDE"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "Launch ARB Universal IDE"; Flags: nowait postinstall skipifsilent
