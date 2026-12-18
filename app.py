@@ -704,12 +704,14 @@ def generate(messages):
 
 def check_toolchain(language):
     checks = {
+        "Python": sys.executable,
         "C": "gcc",
         "C++": "g++",
         "C#": "dotnet",
         "Java": "javac",
         "JavaScript": "node",
         "TypeScript": "npx",
+        "HTML & CSS": None,
     }
 
     executable = checks.get(language)
