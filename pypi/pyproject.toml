@@ -1,31 +1,43 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "arb-universal-ide"
-version = "2.0.5"
-description = "100% offline, multi-model AI IDE that converts plain English into runnable multi-file projects across 8 languages."
+version = "2.1.0"
+description = "A desktop multi-file coding IDE that connects to local llama.cpp, LM Studio and KoboldCpp runtimes."
 readme = "README.md"
 requires-python = ">=3.9"
+license = { file = "LICENSE.md" }
 authors = [
     { name = "Aarav Roy Bhattacharya" }
 ]
-keywords = ["ai", "ide", "compiler", "offline-ai", "local-llm", "qwen", "ollama", "lm-studio", "code-generator"]
+keywords = [
+    "ai",
+    "ide",
+    "local-llm",
+    "llama.cpp",
+    "lm-studio",
+    "koboldcpp",
+    "qwen",
+    "code-generator",
+    "multi-file-projects",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Topic :: Software Development :: Compilers",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Code Generators",
     "Topic :: Text Editors :: Integrated Development Environments (IDE)",
 ]
-dependencies = [
-    "llama-cpp-python",
-    "huggingface-hub"
-]
+dependencies = []
 
 [project.urls]
 Homepage = "https://arb-universal-ide.vercel.app"
@@ -33,4 +45,4 @@ Repository = "https://github.com/aaravroybhattacharya-sketch/arb-universal-ide"
 Issues = "https://github.com/aaravroybhattacharya-sketch/arb-universal-ide/issues"
 
 [tool.setuptools]
-py-modules = ["app"]
+py-modules = ["app", "dependency_manager"]

@@ -3,7 +3,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import urllib.error
 import urllib.request
@@ -11,30 +10,43 @@ import webbrowser
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-try:
-    from llama_cpp import Llama
-    from huggingface_hub import hf_hub_download
-    HAS_LLAMA_CPP = True
-except ImportError:
-    HAS_LLAMA_CPP = False
-    Llama = None
-    hf_hub_download = None
+from dependency_manager import (
+    DependencyInstallationError,
+    install_project_dependencies,
+    resolve_python_command,
+)
 
+APP_VERSION = "2.1.0"
 
-EMBEDDED_MODELS = {
-    "Qwen 2.5 Coder 7B": (
-        "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
-        "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
-    ),
-    "Qwen 2.5 Coder 3B": (
-        "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
-        "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-    ),
-    "Qwen 2.5 Coder 1.5B": (
-        "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
-        "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
-    ),
+# The default local API endpoints used by each supported runtime.
+# Override these with environment variables if your server uses another port.
+LLM_PROVIDERS = {
+    "llama.cpp": {
+        "base_url": os.environ.get(
+            "ARB_LLAMA_CPP_URL", "http://127.0.0.1:9931/v1"
+        ),
+    },
+    "LM Studio": {
+        "base_url": os.environ.get(
+            "ARB_LM_STUDIO_URL", "http://127.0.0.1:1234/v1"
+        ),
+    },
+    "KoboldCpp": {
+        "base_url": os.environ.get(
+            "ARB_KOBOLDCPP_URL", "http://127.0.0.1:5001/v1"
+        ),
+    },
 }
+
+# ARB displays these friendly names but sends the exact model identifier
+# returned by the selected local server.
+TARGET_MODELS = {
+    "Qwen3-Coder-30B-A3B-Instruct": ("qwen3coder30ba3binstruct",),
+    "Qwen3.8-27B": ("qwen3827b",),
+    "Qwen3-Coder-Next 80B-A3B": ("qwen3codernext",),
+}
+
+model_api_ids = {}
 
 workspace_dir = os.path.abspath(
     os.path.join(os.path.expanduser("~"), "ARB_Workspace")
@@ -42,13 +54,10 @@ workspace_dir = os.path.abspath(
 os.makedirs(workspace_dir, exist_ok=True)
 
 undo_history = []
-llm_engine = None
-loaded_model_name = None
-model_lock = threading.Lock()
 
 
 root = tk.Tk()
-root.title("ARB Universal IDE")
+root.title("ARB Universal IDE v" + APP_VERSION)
 root.geometry("1280x800")
 root.configure(bg="#1e1e1e")
 
@@ -73,24 +82,20 @@ terminal_frame.pack_propagate(False)
 
 tk.Label(
     top_bar,
-    text="Backend:",
+    text="LLM:",
     fg="#aaaaaa",
     bg="#252526",
 ).pack(side=tk.LEFT, padx=(10, 4))
 
-backend_var = tk.StringVar(value="Embedded (GGUF)")
-backend_dropdown = ttk.Combobox(
+llm_var = tk.StringVar(value="llama.cpp")
+llm_dropdown = ttk.Combobox(
     top_bar,
-    textvariable=backend_var,
+    textvariable=llm_var,
     state="readonly",
-    width=18,
-    values=(
-        "Embedded (GGUF)",
-        "Ollama (Local API)",
-        "LM Studio (Local API)",
-    ),
+    width=14,
+    values=tuple(LLM_PROVIDERS),
 )
-backend_dropdown.pack(side=tk.LEFT)
+llm_dropdown.pack(side=tk.LEFT)
 
 tk.Label(
     top_bar,
@@ -99,13 +104,13 @@ tk.Label(
     bg="#252526",
 ).pack(side=tk.LEFT, padx=(10, 4))
 
-model_var = tk.StringVar(value="Qwen 2.5 Coder 7B")
+model_var = tk.StringVar(value="No supported model loaded")
 model_dropdown = ttk.Combobox(
     top_bar,
     textvariable=model_var,
-    state="readonly",
-    width=24,
-    values=list(EMBEDDED_MODELS),
+    state="disabled",
+    width=29,
+    values=(),
 )
 model_dropdown.pack(side=tk.LEFT)
 
@@ -223,6 +228,28 @@ generate_button = tk.Button(
     font=("Segoe UI", 10, "bold"),
 )
 generate_button.pack(fill=tk.X, padx=10, pady=10)
+
+save_status_var = tk.StringVar(
+    value="Your generated files are saved automatically in the workspace."
+)
+save_status_label = tk.Label(
+    editor,
+    textvariable=save_status_var,
+    fg="#9cdcfe",
+    bg="#252526",
+    anchor="w",
+    justify=tk.LEFT,
+    wraplength=760,
+    font=("Segoe UI", 9),
+)
+save_status_label.pack(fill=tk.X, padx=12, pady=(0, 8))
+
+
+def update_save_status(message, success=False):
+    save_status_var.set(message)
+    save_status_label.configure(
+        fg="#4ec9b0" if success else "#dcdcaa"
+    )
 
 tk.Label(
     editor,
@@ -448,7 +475,7 @@ def parse_multi_file_output(raw_text, default_filename):
     generated_files = {}
 
     for filename, content in matches:
-        filename = filename.strip().replace("\\", "/").lstrip("/")
+        filename = filename.strip().replace("\\", "/")
         content = re.sub(
             r"^```[a-zA-Z0-9_+-]*\s*\n|```$",
             "",
@@ -471,75 +498,119 @@ def parse_multi_file_output(raw_text, default_filename):
     return generated_files
 
 
-def fetch_external_models(backend_name):
+def _llm_request_headers():
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("ARB_LLM_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    return headers
+
+
+def fetch_external_models(llm_name):
+    provider = LLM_PROVIDERS.get(llm_name)
+    if not provider:
+        return [], "Unsupported LLM provider: " + str(llm_name)
+
+    url = provider["base_url"].rstrip("/") + "/models"
+    discovery_headers = _llm_request_headers()
+    discovery_headers["Accept"] = "application/json"
+    request = urllib.request.Request(
+        url,
+        headers=discovery_headers,
+    )
+
     try:
-        if "Ollama" in backend_name:
-            url = "http://localhost:11434/api/tags"
-        else:
-            url = "http://localhost:1234/v1/models"
-
-        request = urllib.request.Request(url)
-
-        with urllib.request.urlopen(request, timeout=2) as response:
+        with urllib.request.urlopen(request, timeout=5) as response:
             data = json.loads(response.read().decode("utf-8"))
 
-        if "Ollama" in backend_name:
-            return [
-                item["name"]
-                for item in data.get("models", [])
-                if "name" in item
-            ]
+        model_items = data.get("data", [])
+        model_ids = []
+        for item in model_items:
+            if isinstance(item, dict) and item.get("id"):
+                model_ids.append(str(item["id"]))
+        return model_ids, None
 
-        return [
-            item["id"]
-            for item in data.get("data", [])
-            if "id" in item
-        ]
-
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        return [], "HTTP " + str(error.code) + ": " + (detail or error.reason)
     except (
         OSError,
         urllib.error.URLError,
         json.JSONDecodeError,
         TimeoutError,
-    ):
-        return []
+    ) as error:
+        return [], str(error)
+
+
+def _normalized_model_id(value):
+    return re.sub(r"[^a-z0-9]", "", str(value).casefold())
+
+
+def _apply_model_discovery(provider_name, available_ids, connection_error):
+    # Ignore late responses if the user has switched to another runtime.
+    if llm_var.get() != provider_name:
+        return
+
+    model_api_ids.clear()
+
+    for display_name, aliases in TARGET_MODELS.items():
+        normalized_aliases = tuple(
+            _normalized_model_id(alias) for alias in aliases
+        )
+        for model_id in available_ids:
+            normalized_id = _normalized_model_id(model_id)
+            if any(alias in normalized_id for alias in normalized_aliases):
+                model_api_ids[display_name] = model_id
+                break
+
+    model_names = list(model_api_ids)
+    model_dropdown["values"] = model_names
+
+    if model_names:
+        model_dropdown.configure(state="readonly")
+        if model_var.get() not in model_names:
+            model_var.set(model_names[0])
+        write_terminal(
+            "Connected to " + provider_name + ". Found supported model(s): "
+            + ", ".join(model_names) + "\n"
+        )
+    else:
+        model_dropdown.configure(state="disabled")
+        model_var.set("No supported model loaded")
+        if connection_error:
+            write_terminal(
+                "Could not read models from " + provider_name + ": "
+                + connection_error + "\n"
+            )
+        else:
+            write_terminal(
+                "Connected to " + provider_name
+                + ", but none of the three supported Qwen models is loaded.\n"
+                "Load one of the supported models in the runtime and click Refresh.\n"
+            )
 
 
 def sync_model_dropdown(event=None):
-    backend_name = backend_var.get()
+    provider_name = llm_var.get()
+    model_dropdown.configure(state="disabled")
+    model_var.set("Checking " + provider_name + "...")
+    write_terminal("Checking the " + provider_name + " local model server...\n")
 
-    if "Embedded" in backend_name:
-        model_names = list(EMBEDDED_MODELS)
-        model_dropdown["values"] = model_names
-
-        if model_var.get() not in model_names:
-            model_var.set(model_names[0])
-
-        return
-
-    model_names = fetch_external_models(backend_name)
-
-    if model_names:
-        model_dropdown["values"] = model_names
-
-        if model_var.get() not in model_names:
-            model_var.set(model_names[0])
-
-        write_terminal(
-            "Found "
-            + str(len(model_names))
-            + " model(s) in "
-            + backend_name
-            + ".\n"
+    def discover_in_background():
+        available_ids, connection_error = fetch_external_models(provider_name)
+        root.after(
+            0,
+            lambda: _apply_model_discovery(
+                provider_name,
+                available_ids,
+                connection_error,
+            ),
         )
-    else:
-        model_dropdown["values"] = ["No local models found"]
-        model_var.set("No local models found")
-        write_terminal(
-            "Could not connect to "
-            + backend_name
-            + ". Make sure it is running locally.\n"
-        )
+
+    threading.Thread(
+        target=discover_in_background,
+        daemon=True,
+    ).start()
 
 
 def build_workspace_context(maximum_characters=6000):
@@ -607,99 +678,54 @@ def build_workspace_context(maximum_characters=6000):
     return "\n".join(chunks)
 
 
-def get_embedded_model(model_label):
-    global llm_engine, loaded_model_name
-
-    if model_label not in EMBEDDED_MODELS:
-        raise ValueError("Unknown embedded model")
-
-    if not HAS_LLAMA_CPP:
+def generate(messages, provider_name, selected_model_id):
+    provider = LLM_PROVIDERS.get(provider_name)
+    if not provider:
+        raise ValueError("Unsupported LLM provider: " + str(provider_name))
+    if not selected_model_id:
         raise RuntimeError(
-            "llama-cpp-python is not installed. "
-            "Choose Ollama or LM Studio."
+            "No supported model is selected. Start the LLM server, load a Qwen model, "
+            "and click Refresh."
         )
 
-    repository, filename = EMBEDDED_MODELS[model_label]
+    payload = {
+        "model": selected_model_id,
+        "messages": messages,
+        "temperature": 0.2,
+        "stream": False,
+    }
 
-    with model_lock:
-        if (
-            llm_engine is None
-            or loaded_model_name != model_label
-        ):
-            write_terminal(
-                "Downloading/loading "
-                + model_label
-                + "...\n"
-            )
+    request = urllib.request.Request(
+        provider["base_url"].rstrip("/") + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_llm_request_headers(),
+        method="POST",
+    )
 
-            model_path = hf_hub_download(
-                repo_id=repository,
-                filename=filename,
-            )
-
-            llm_engine = Llama(
-                model_path=model_path,
-                n_ctx=8192,
-                n_gpu_layers=-1,
-                verbose=False,
-            )
-            loaded_model_name = model_label
-
-    return llm_engine
-
-
-def generate(messages):
-    backend_name = backend_var.get()
-    selected_model = model_var.get()
-
-    if "Embedded" in backend_name:
-        model = get_embedded_model(selected_model)
-        response = model.create_chat_completion(
-            messages=messages,
-            temperature=0.0,
-        )
-        return response["choices"][0]["message"]["content"].strip()
-
-    if "Ollama" in backend_name:
-        payload = json.dumps({
-            "model": selected_model,
-            "messages": messages,
-            "stream": False,
-            "options": {
-                "temperature": 0.0,
-            },
-        }).encode("utf-8")
-
-        request = urllib.request.Request(
-            "http://localhost:11434/api/chat",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-        )
-
-        with urllib.request.urlopen(request, timeout=120) as response:
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
             data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(
+            "LLM request failed with HTTP " + str(error.code) + ": "
+            + (detail or error.reason)
+        ) from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(
+            "Could not connect to " + provider_name + ": " + str(error.reason)
+        ) from error
 
-        return data["message"]["content"].strip()
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise RuntimeError(
+            "The LLM server returned an unexpected chat-completion response."
+        ) from error
 
-    if "LM Studio" in backend_name:
-        payload = json.dumps({
-            "model": selected_model,
-            "messages": messages,
-            "temperature": 0.0,
-        }).encode("utf-8")
-
-        request = urllib.request.Request(
-            "http://localhost:1234/v1/chat/completions",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-        )
-
-        with urllib.request.urlopen(request, timeout=120) as response:
-            data = json.loads(response.read().decode("utf-8"))
-
-        return data["choices"][0]["message"]["content"].strip()
-
-    raise ValueError("Unsupported backend: " + backend_name)
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("The LLM server returned an empty response.")
+    return content.strip()
 
 
 def check_toolchain(language):
@@ -727,62 +753,25 @@ def check_toolchain(language):
     return True, ""
 
 
-def execute_program(language, entry_file, source_code):
+def execute_program(language, entry_file, source_code, generated_files=None):
     timeout_seconds = 25
 
     try:
         if language == "Python":
-            imports = re.findall(
-                r"^\s*(?:from\s+([A-Za-z_]\w*)"
-                r"|import\s+([A-Za-z_]\w*))",
-                source_code,
-                re.MULTILINE,
-            )
-
-            standard_library = {
-                "os",
-                "sys",
-                "re",
-                "json",
-                "math",
-                "random",
-                "datetime",
-                "subprocess",
-                "threading",
-                "tkinter",
-                "urllib",
-                "pathlib",
-                "time",
-            }
-
-            for import_match in imports:
-                package_name = (
-                    import_match[0] or import_match[1]
-                ).split(".")[0]
-
-                if package_name not in standard_library:
-                    try:
-                        subprocess.run(
-                            [
-                                sys.executable,
-                                "-m",
-                                "pip",
-                                "install",
-                                package_name,
-                            ],
-                            cwd=workspace_dir,
-                            capture_output=True,
-                            text=True,
-                            timeout=60,
-                        )
-                    except (
-                        OSError,
-                        subprocess.TimeoutExpired,
-                    ):
-                        pass
+            project_files = generated_files or {entry_file: source_code}
+            try:
+                python_command = resolve_python_command()
+                install_project_dependencies(
+                    workspace_dir,
+                    project_files,
+                    output_callback=write_terminal,
+                    python_command=python_command,
+                )
+            except DependencyInstallationError as error:
+                return "", "Python setup failed:\n" + str(error), 1
 
             result = subprocess.run(
-                [sys.executable, entry_file],
+                python_command + [entry_file],
                 cwd=workspace_dir,
                 capture_output=True,
                 text=True,
@@ -980,7 +969,8 @@ def execute_program(language, entry_file, source_code):
     return "", "Unsupported language: " + language, 1
 
 
-def generation_worker(user_prompt, target_language):
+def generation_worker(user_prompt, target_language, provider_name, selected_model_id, auto_fix_enabled):
+    files_saved = False
     try:
         toolchain_available, toolchain_error = (
             check_toolchain(target_language)
@@ -988,6 +978,10 @@ def generation_worker(user_prompt, target_language):
 
         if not toolchain_available:
             write_terminal("\n" + toolchain_error + "\n")
+            root.after(
+                0,
+                lambda message=toolchain_error: update_save_status(message),
+            )
             reset_ui()
             return
 
@@ -1011,6 +1005,10 @@ def generation_worker(user_prompt, target_language):
             "Use this exact format for each file:\n"
             "===FILE: relative/path===\n"
             "file contents\n"
+            "For Python projects, if any third-party package is used, include a "
+            "requirements.txt file containing the correct PyPI distribution names. "
+            "Do not include Python standard-library modules in requirements.txt. "
+            "Do not create requirements.txt when no third-party packages are needed.\n"
             "Do not use Markdown code fences."
         )
 
@@ -1034,7 +1032,7 @@ def generation_worker(user_prompt, target_language):
                 "role": "user",
                 "content": user_prompt_full,
             },
-        ])
+        ], provider_name, selected_model_id)
 
         generated_files = parse_multi_file_output(
             raw_output,
@@ -1082,7 +1080,31 @@ def generation_worker(user_prompt, target_language):
 
             written_files.append(relative_path)
 
-        initial_code = next(iter(safe_generated_files.values()))
+        if not written_files:
+            raise RuntimeError("No project files were written to the workspace.")
+
+        files_saved = True
+        saved_message = (
+            "✓ Project saved successfully: "
+            + str(len(written_files))
+            + " file(s) in "
+            + workspace_dir
+        )
+        root.after(
+            0,
+            lambda message=saved_message: update_save_status(message, success=True),
+        )
+        write_terminal("\n" + saved_message + "\n")
+        write_terminal("Saved files: " + ", ".join(written_files) + "\n")
+
+        initial_code = next(
+            (
+                content
+                for filename, content in safe_generated_files.items()
+                if filename.lower().endswith(default_extension)
+            ),
+            next(iter(safe_generated_files.values())),
+        )
 
         def update_editor_and_files():
             code_text.delete("1.0", tk.END)
@@ -1126,6 +1148,7 @@ def generation_worker(user_prompt, target_language):
             target_language,
             entry_file,
             safe_generated_files.get(entry_file, ""),
+            generated_files=safe_generated_files,
         )
 
         if stdout:
@@ -1140,10 +1163,7 @@ def generation_worker(user_prompt, target_language):
             + "\n"
         )
 
-        if (
-            return_code != 0
-            and auto_fix_var.get()
-        ):
+        if return_code != 0 and auto_fix_enabled:
             for retry_number in range(2):
                 fix_prompt = (
                     "Fix the following "
@@ -1154,8 +1174,13 @@ def generation_worker(user_prompt, target_language):
                     "Error:\n"
                     + stderr
                     + "\n\nCode:\n"
-                    + next(
-                        iter(safe_generated_files.values())
+                    + safe_generated_files.get(
+                        entry_file,
+                        next(
+                            (content for filename, content in safe_generated_files.items()
+                             if filename.lower().endswith(default_extension)),
+                            "",
+                        ),
                     )
                 )
 
@@ -1168,7 +1193,7 @@ def generation_worker(user_prompt, target_language):
                         "role": "user",
                         "content": fix_prompt,
                     },
-                ])
+                ], provider_name, selected_model_id)
 
                 fixed_files = parse_multi_file_output(
                     fixed_output,
@@ -1179,6 +1204,7 @@ def generation_worker(user_prompt, target_language):
                     full_path = safe_workspace_path(relative_path)
 
                     if not full_path:
+                        write_terminal("Skipped unsafe Auto-Fix path: " + relative_path + "\n")
                         continue
 
                     os.makedirs(
@@ -1188,15 +1214,27 @@ def generation_worker(user_prompt, target_language):
 
                     with open(full_path, "w", encoding="utf-8") as file_handle:
                         file_handle.write(content)
+                    safe_generated_files[relative_path] = content
 
+                if entry_file not in fixed_files:
+                    matching_files = [
+                        name for name in fixed_files
+                        if name.lower().endswith(default_extension)
+                    ]
+                    if matching_files:
+                        entry_file = matching_files[0]
+
+                fixed_source = fixed_files.get(
+                    entry_file,
+                    next(iter(fixed_files.values()), ""),
+                )
                 root.after(0, refresh_file_tree)
 
                 stdout, stderr, return_code = execute_program(
                     target_language,
                     entry_file,
-                    next(
-                        iter(fixed_files.values())
-                    ),
+                    fixed_source,
+                    generated_files=safe_generated_files,
                 )
 
                 if stdout:
@@ -1217,11 +1255,27 @@ def generation_worker(user_prompt, target_language):
                     break
 
     except Exception as error:
+        error_message = str(error)
         write_terminal(
             "\nOperational Error:\n"
-            + str(error)
+            + error_message
             + "\n"
         )
+        if not files_saved:
+            root.after(
+                0,
+                lambda: update_save_status(
+                    "Project files were not saved. See the output panel for details."
+                ),
+            )
+        else:
+            root.after(
+                0,
+                lambda: update_save_status(
+                    "✓ Project files are saved. See the output panel for the run error.",
+                    success=True,
+                ),
+            )
     finally:
         reset_ui()
 
@@ -1236,25 +1290,51 @@ def start_generation(event=None):
         )
         return
 
+    provider_name = llm_var.get()
+    model_label = model_var.get()
+    selected_model_id = model_api_ids.get(model_label)
+
+    if not selected_model_id:
+        messagebox.showwarning(
+            "No supported model selected",
+            "Start one of the supported local LLM applications, load a Qwen model, "
+            "and click Refresh before generating.",
+        )
+        return
+
+    target_language = language_var.get()
+    auto_fix_enabled = auto_fix_var.get()
+
     generate_button.config(
         state=tk.DISABLED,
         text="Working...",
     )
 
+    update_save_status("Generating project files...")
     write_terminal(
         "Generating "
-        + language_var.get()
-        + " code...\n"
+        + target_language
+        + " code with "
+        + provider_name
+        + " / "
+        + model_label
+        + "...\n"
     )
 
     threading.Thread(
         target=generation_worker,
-        args=(prompt, language_var.get()),
+        args=(
+            prompt,
+            target_language,
+            provider_name,
+            selected_model_id,
+            auto_fix_enabled,
+        ),
         daemon=True,
     ).start()
 
 
-backend_dropdown.bind(
+llm_dropdown.bind(
     "<<ComboboxSelected>>",
     sync_model_dropdown,
 )
@@ -1273,5 +1353,5 @@ clear_terminal_button.config(
 )
 
 refresh_file_tree()
-sync_model_dropdown()
+root.after(250, sync_model_dropdown)
 root.mainloop()
