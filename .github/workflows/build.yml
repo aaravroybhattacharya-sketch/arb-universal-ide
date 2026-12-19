@@ -12,12 +12,11 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -39,6 +38,7 @@ jobs:
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
           & $compiler setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -60,12 +60,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
-
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -85,12 +84,14 @@ jobs:
         with:
           packages-dir: dist-pypi/
 
-  publish-sourceforge:
+  publish-sourceforge-frs:
     needs: build-windows
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out release documentation
+        uses: actions/checkout@v5
 
       - name: Download Windows installer
         uses: actions/download-artifact@v4
@@ -98,14 +99,65 @@ jobs:
           name: windows-installer
           path: release-artifact
 
-      - name: Upload installer and README to SourceForge
+      - name: Configure SourceForge FRS SSH
+        shell: bash
         env:
           SSH_KEY: ${{ secrets.SF_SSH_KEY }}
         run: |
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          rsync -avz -e "ssh -o StrictHostKeyChecking=no" release-artifact/ARB_Universal_IDE.exe README.md \
-            ${{ secrets.SF_USERNAME }}@frs.sourceforge.net:/home/frs/project/${{ secrets.SF_PROJECT }}/${{ github.ref_name }}/
-          rsync -avz -e "ssh -o StrictHostKeyChecking=no" README.md \
-            ${{ secrets.SF_USERNAME }}@frs.sourceforge.net:/home/frs/project/${{ secrets.SF_PROJECT }}/
+          set -euo pipefail
+          if [[ -z "${SSH_KEY:-}" ]]; then
+            echo "::error::Repository secret SF_SSH_KEY is missing or empty."
+            exit 1
+          fi
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan -H frs.sourceforge.net >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Upload installer and README to SourceForge FRS
+        shell: bash
+        env:
+          SF_USERNAME: ${{ secrets.SF_USERNAME }}
+          SF_PROJECT: ${{ secrets.SF_PROJECT }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${SF_USERNAME:-}" || -z "${SF_PROJECT:-}" ]]; then
+            echo "::error::Set SF_USERNAME (SourceForge login) and SF_PROJECT (project UNIX name) repository secrets."
+            exit 1
+          fi
+
+          if [[ ! -f release-artifact/ARB_Universal_IDE.exe ]]; then
+            echo "::error::The Windows installer artifact was not downloaded."
+            exit 1
+          fi
+
+          SSH_CMD="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20"
+          RELEASE_DEST="${SF_USERNAME}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/${TAG_NAME}/"
+          ROOT_DEST="${SF_USERNAME}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/"
+
+          # FRS outages are outside GitHub Actions. Retry transient connectivity,
+          # but report a clear failure rather than silently claiming publication.
+          uploaded=0
+          for attempt in 1 2 3; do
+            echo "SourceForge FRS upload attempt ${attempt}/3..."
+            if rsync -avz --mkpath --timeout=45 -e "$SSH_CMD" \
+              release-artifact/ARB_Universal_IDE.exe README.md "$RELEASE_DEST"; then
+              uploaded=1
+              break
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "::warning::SourceForge FRS upload failed; retrying in 20 seconds."
+              sleep 20
+            fi
+          done
+
+          if [[ "$uploaded" -ne 1 ]]; then
+            echo "::error::SourceForge File Release System is unreachable or rejected the upload. Check SourceForge service status, SF_USERNAME, SF_PROJECT, SSH-key permissions, and release-directory access."
+            exit 1
+          fi
+
+          rsync -avz --mkpath --timeout=45 -e "$SSH_CMD" README.md "$ROOT_DEST"
+          echo "SourceForge FRS publication completed."
