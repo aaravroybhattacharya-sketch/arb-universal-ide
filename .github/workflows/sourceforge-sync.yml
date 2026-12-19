@@ -2,31 +2,80 @@ name: Mirror to SourceForge
 
 on:
   push:
-    branches: ['**']
-    tags: ['**']
+    branches: ["**"]
+    tags: ["**"]
   delete:
+  workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Keep independent refs from cancelling one another. A second push to the
+# same ref may wait, but it must not terminate an in-progress mirror push.
 concurrency:
-  group: sourceforge-sync
-  cancel-in-progress: true
+  group: sourceforge-sync-${{ github.event.ref || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   mirror:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository history
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # A deleted branch/tag is no longer fetchable. For delete events,
+          # start from the default branch and fetch the live refs below.
+          ref: ${{ github.event_name == 'delete' && github.event.repository.default_branch || github.ref }}
 
-      - name: Push mirror to SourceForge
+      - name: Configure SourceForge SSH
+        shell: bash
         env:
           SSH_KEY: ${{ secrets.SF_SSH_KEY }}
-          GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o WarnWeakCrypto=no-pq-kex
         run: |
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H git.code.sf.net >> ~/.ssh/known_hosts
-          git remote add sourceforge ssh://aaravroybhattac@git.code.sf.net/p/arb-universal-ide/code
-          git push --force --prune sourceforge 'refs/heads/*:refs/heads/*'
-          git push --force --prune sourceforge 'refs/tags/*:refs/tags/*'
+          set -euo pipefail
+
+          if [[ -z "${SSH_KEY:-}" ]]; then
+            echo "::error::Repository secret SF_SSH_KEY is missing or empty."
+            exit 1
+          fi
+
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+
+          ssh-keyscan -H git.code.sf.net >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Fetch all live GitHub branches and tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fetch every GitHub ref into a dedicated namespace. This avoids
+          # trying to update the currently checked-out local branch.
+          git fetch --prune origin \
+            '+refs/heads/*:refs/gh/heads/*' \
+            '+refs/tags/*:refs/gh/tags/*'
+
+      - name: Push branches and tags to SourceForge
+        shell: bash
+        env:
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+        run: |
+          set -euo pipefail
+
+          git remote remove sourceforge 2>/dev/null || true
+          git remote add sourceforge \
+            ssh://aaravroybhattac@git.code.sf.net/p/arb-universal-ide/code
+
+          # Verify SSH authentication and repository access before attempting writes.
+          git ls-remote sourceforge >/dev/null
+
+          git push --force --prune sourceforge \
+            '+refs/gh/heads/*:refs/heads/*'
+          git push --force --prune sourceforge \
+            '+refs/gh/tags/*:refs/tags/*'
+
+          echo "SourceForge Git mirror completed successfully."
