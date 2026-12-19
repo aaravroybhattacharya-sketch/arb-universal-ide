@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import tkinter as tk
+import sys
 from tkinter import filedialog, messagebox, ttk
 
 from dependency_manager import (
