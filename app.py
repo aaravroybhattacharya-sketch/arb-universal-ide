@@ -3,12 +3,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
+import tkinter as tk
 import urllib.error
 import urllib.request
 import webbrowser
-import tkinter as tk
-import sys
 from tkinter import filedialog, messagebox, ttk
 
 from dependency_manager import (

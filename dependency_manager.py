@@ -13,8 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Callable, Dict, List, Optional, Sequence, Set
-
+from collections.abc import Callable, Sequence
 
 IMPORT_TO_DISTRIBUTION = {
     "PIL": "Pillow",
@@ -51,7 +50,7 @@ class DependencyInstallationError(RuntimeError):
     """Raised when Python cannot be found or pip cannot install dependencies."""
 
 
-def resolve_python_command() -> List[str]:
+def resolve_python_command() -> list[str]:
     """Return a command that launches a real Python 3.9+ interpreter.
 
     In a normal Python run, the current interpreter is used. In a PyInstaller
@@ -62,7 +61,7 @@ def resolve_python_command() -> List[str]:
         return [sys.executable]
 
     configured = os.environ.get("ARB_PYTHON_EXECUTABLE", "").strip().strip('"')
-    candidates: List[List[str]] = []
+    candidates: list[list[str]] = []
     if configured:
         candidates.append([configured])
 
@@ -108,8 +107,8 @@ def resolve_python_command() -> List[str]:
     )
 
 
-def _top_level_local_modules(generated_files: Dict[str, str]) -> Set[str]:
-    local_modules: Set[str] = set()
+def _top_level_local_modules(generated_files: dict[str, str]) -> set[str]:
+    local_modules: set[str] = set()
     for relative_path in generated_files:
         normalized = relative_path.replace("\\", "/").strip("/")
         if not normalized:
@@ -124,9 +123,9 @@ def _top_level_local_modules(generated_files: Dict[str, str]) -> Set[str]:
 
 
 def _query_installed_modules(
-    module_names: List[str],
+    module_names: list[str],
     python_command: Sequence[str],
-) -> Set[str]:
+) -> set[str]:
     """Check imports using the interpreter that will run the generated code."""
     if not module_names:
         return set()
@@ -177,14 +176,14 @@ print(json.dumps(availability))
 
 
 def discover_missing_packages(
-    generated_files: Dict[str, str],
-    python_command: Optional[Sequence[str]] = None,
-) -> List[str]:
+    generated_files: dict[str, str],
+    python_command: Sequence[str] | None = None,
+) -> list[str]:
     """Return missing PyPI distributions inferred from generated Python imports."""
     python_command = list(python_command or resolve_python_command())
     standard_library = getattr(sys, "stdlib_module_names", set())
     local_modules = _top_level_local_modules(generated_files)
-    imported_modules: Set[str] = set()
+    imported_modules: set[str] = set()
 
     for filename, source in generated_files.items():
         if not filename.lower().endswith(".py"):
@@ -224,18 +223,18 @@ def discover_missing_packages(
     return sorted(missing, key=str.casefold)
 
 
-def _requirements_file(workspace_directory: str) -> Optional[str]:
+def _requirements_file(workspace_directory: str) -> str | None:
     candidate = os.path.join(workspace_directory, "requirements.txt")
     return candidate if os.path.isfile(candidate) else None
 
 
 def install_project_dependencies(
     workspace_directory: str,
-    generated_files: Dict[str, str],
-    output_callback: Optional[Callable[[str], None]] = None,
+    generated_files: dict[str, str],
+    output_callback: Callable[[str], None] | None = None,
     timeout_seconds: int = 300,
-    python_command: Optional[Sequence[str]] = None,
-) -> Dict[str, object]:
+    python_command: Sequence[str] | None = None,
+) -> dict[str, object]:
     """Install requirements.txt or imports detected in generated Python files.
 
     Uses the same external interpreter that ARB will use to execute the generated
@@ -257,7 +256,7 @@ def install_project_dependencies(
     if requirements_path:
         command.extend(["-r", requirements_path])
         package_description = "requirements.txt"
-        package_list: List[str] = []
+        package_list: list[str] = []
     else:
         package_list = discover_missing_packages(
             generated_files,

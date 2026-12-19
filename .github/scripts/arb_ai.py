@@ -80,7 +80,7 @@ def ask_ai(messages, max_tokens=8000, temperature=0.1, retries=3):
 
 def parse_json(text):
     """Pull the first JSON object out of a model reply (tolerates code fences / chatter)."""
-    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end == -1:
         raise ValueError("no JSON object in model reply")

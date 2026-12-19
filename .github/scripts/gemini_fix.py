@@ -118,7 +118,7 @@ def main():
         {"role": "user", "content": f"ISSUE #{ISSUE}\n{issue_text}\n\nREPOSITORY FILES:\n\n{ai.render(files)}"},
     ]
 
-    result, originals = None, {}
+    result, _originals = None, {}
     for attempt in range(1, MAX_ATTEMPTS + 1):
         reply = ai.ask_ai(messages, max_tokens=12000)
         try:
@@ -129,7 +129,7 @@ def main():
             if not result.get("edits"):
                 comment(f"I couldn't produce a confident fix for this.\n\n{result.get('summary', '')}")
                 return
-            originals, errors = apply_edits(result["edits"])
+            _originals, errors = apply_edits(result["edits"])
             if not errors:
                 break
         ai.log(f"attempt {attempt} failed: {errors}")

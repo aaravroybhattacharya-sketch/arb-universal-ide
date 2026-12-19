@@ -65,9 +65,9 @@ def release_markdown(release):
         [
             "---",
             "",
-            "_This page is generated automatically by the "
+            ("_This page is generated automatically by the "
             "[update-wiki workflow](../actions/workflows/update-wiki.yml). "
-            "Do not edit it directly._",
+            "Do not edit it directly._"),
         ]
     )
     return "\n".join(lines) + "\n"
@@ -78,7 +78,7 @@ def update_readme(path, release):
         readme = readme_file.read()
 
     tag = release["tag_name"]
-    name = release.get("name") or tag
+    release.get("name") or tag
     release_url = release["html_url"]
     installer_url = release_url
     installer_name = "Windows Installer"
