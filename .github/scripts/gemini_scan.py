@@ -64,7 +64,7 @@ def main():
         try:
             reply = ai.ask_ai([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
             found += ai.parse_json(reply).get("bugs", [])
-        except Exception as e:
+        except (RuntimeError, ValueError, KeyError, TypeError, AttributeError) as e:
             ai.log(f"batch {n} failed: {e}")
 
     found = [b for b in found if b.get("file") in known_paths and b.get("title")]

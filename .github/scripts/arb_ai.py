@@ -71,7 +71,15 @@ def ask_ai(messages, max_tokens=8000, temperature=0.1, retries=3):
                 errors.append(f"{model}: HTTP {e.code}: {detail}")
                 if e.code not in (408, 429, 500, 502, 503, 504):
                     break  # model-specific problem (400/403/404): go to the next model
-            except Exception as e:  # network hiccup, bad payload, ...
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                json.JSONDecodeError,
+                UnicodeDecodeError,
+                KeyError,
+                TypeError,
+                IndexError,
+            ) as e:  # network hiccup, bad payload, ...
                 errors.append(f"{model}: {e}")
             time.sleep(15 * (attempt + 1))  # free tiers rate-limit per minute, so back off generously
         log(f"model {model} did not work, trying the next one")

@@ -777,6 +777,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -795,6 +796,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
 
             if compile_result.returncode != 0:
@@ -810,6 +812,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -828,6 +831,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
 
             if compile_result.returncode != 0:
@@ -843,6 +847,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -868,6 +873,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -882,6 +888,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
 
             if compile_result.returncode != 0:
@@ -901,6 +908,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -915,6 +923,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -934,6 +943,7 @@ def execute_program(language, entry_file, source_code, generated_files=None):
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                check=False,
             )
             return (
                 result.stdout,
@@ -1255,7 +1265,14 @@ def generation_worker(user_prompt, target_language, provider_name, selected_mode
                 if return_code == 0:
                     break
 
-    except Exception as error:
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        DependencyInstallationError,
+        RuntimeError,
+        ValueError,
+        TimeoutError,
+    ) as error:
         error_message = str(error)
         write_terminal(
             "\nOperational Error:\n"
