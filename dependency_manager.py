@@ -201,9 +201,12 @@ def discover_missing_packages(
                     alias.name.split(".", 1)[0]
                     for alias in node.names
                 )
-            elif isinstance(node, ast.ImportFrom):
-                if node.level == 0 and node.module:
-                    imported_modules.add(node.module.split(".", 1)[0])
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.level == 0
+                and node.module
+            ):
+                imported_modules.add(node.module.split(".", 1)[0])
 
     candidates = sorted(
         module_name

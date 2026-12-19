@@ -123,7 +123,7 @@ def main():
         reply = ai.ask_ai(messages, max_tokens=12000)
         try:
             result = ai.parse_json(reply)
-        except Exception as e:
+        except (RuntimeError, ValueError, KeyError, TypeError, AttributeError) as e:
             result, errors = None, [f"reply was not valid JSON: {e}"]
         else:
             if not result.get("edits"):
