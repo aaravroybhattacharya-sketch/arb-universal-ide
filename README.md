@@ -7,10 +7,6 @@
 
 **Turn plain-English instructions into runnable, multi-file projects with a local LLM.**
 
-# ARB Universal IDE v2.1.0
-
-**Turn plain-English instructions into runnable, multi-file projects with a local LLM.**
-
 ARB Universal IDE is a desktop coding workspace that generates, saves, runs and repairs projects across eight languages. It connects to a local model server instead of bundling or downloading a model inside the IDE.
 
 - **Website:** https://arb-universal-ide.vercel.app
