@@ -1,3 +1,12 @@
+<head>
+  <meta name="description" content="Turn plain-English instructions into runnable, multi-file projects with a local LLM.">
+  <meta name="google-site-verification" content="hPCQ-t-LTstlbjRC9-C-z_E86AJgFYn1OJWBi6Innz8" />
+</head>
+
+# ARB Universal IDE v2.1.0
+
+**Turn plain-English instructions into runnable, multi-file projects with a local LLM.**
+
 # ARB Universal IDE v2.1.0
 
 **Turn plain-English instructions into runnable, multi-file projects with a local LLM.**
