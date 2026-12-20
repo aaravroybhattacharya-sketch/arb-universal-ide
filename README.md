@@ -3,6 +3,7 @@
   <link rel="icon" href="/arb-universal-ide/icon/arb_icon.ico" type="image/x-icon" />
   <link rel="icon" href="/arb-universal-ide/icon/arb_icon.png" type="image/png" sizes="192x192" />
   <link rel="shortcut icon" href="/arb-universal-ide/icon/arb_icon.ico" type="image/x-icon" /> 
+  <meta name="google-site-verification" content="QWLNZMXZHmmurB7yyCFVI_cI5j7dQTzCpKcmRLzKqLo" />
 </head>
 
 # ARB Universal IDE v2.1.0
