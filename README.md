@@ -1,6 +1,8 @@
 <head>
   <meta name="description" content="Turn plain-English instructions into runnable, multi-file projects with a local LLM.">
-  <meta name="google-site-verification" content="hPCQ-t-LTstlbjRC9-C-z_E86AJgFYn1OJWBi6Innz8" />
+  <link rel="icon" href="/arb-universal-ide/icon/arb_icon.ico" type="image/x-icon" />
+  <link rel="icon" href="/arb-universal-ide/icon/arb_icon.png" type="image/png" sizes="192x192" />
+  <link rel="shortcut icon" href="/arb-universal-ide/icon/arb_icon.ico" type="image/x-icon" /> 
 </head>
 
 # ARB Universal IDE v2.1.0
