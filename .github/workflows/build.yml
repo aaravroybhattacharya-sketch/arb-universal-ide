@@ -1,163 +1,341 @@
+
 name: Build and Publish
 
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
   workflow_dispatch:
 
+# Do not cancel one release merely because another run starts.
+concurrency:
+  group: arb-release-${{ github.ref }}
+  cancel-in-progress: false
+
+# Jobs request only the permissions they need.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # ------------------------------------------------------------
+  # 1. Build the Windows application and installer
+  # ------------------------------------------------------------
   build-windows:
+    name: Build Windows installer
     runs-on: windows-latest
+    permissions:
+      contents: write
+
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out repository
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Install build tools
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
           python -m pip install pyinstaller
 
+      - name: Check Python source syntax
+        shell: pwsh
+        run: |
+          python -m py_compile app.py dependency_manager.py
+
       - name: Build with PyInstaller
+        shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed --name app --icon icon/arb_icon.ico app.py
+          if ($LASTEXITCODE -ne 0) {
+            throw "PyInstaller build failed with exit code $LASTEXITCODE"
+          }
 
       - name: Install Inno Setup
-        run: choco install innosetup --yes --no-progress
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup installation failed with exit code $LASTEXITCODE"
+          }
 
       - name: Build Windows installer
         shell: pwsh
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
-          & $compiler setup.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path $compiler)) {
+            throw "Inno Setup compiler not found: $compiler"
+          }
 
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+          & $compiler setup.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+          }
+
+          $installer = "installer_output/ARB_Universal_IDE.exe"
+          if (!(Test-Path $installer)) {
+            throw "Expected installer was not created: $installer"
+          }
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: installer_output/ARB_Universal_IDE.exe
           if-no-files-found: error
+          retention-days: 7
 
-      - name: Upload GitHub release asset
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Upload installer to GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
         with:
           files: installer_output/ARB_Universal_IDE.exe
+          fail_on_unmatched_files: true
 
-  publish-pypi:
+  # ------------------------------------------------------------
+  # 2. Build the PyPI distributions without publishing credentials
+  # ------------------------------------------------------------
+  build-pypi:
+    name: Build and validate PyPI package
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-    environment: pypi
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     permissions:
       contents: read
-      id-token: write
+
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out repository
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
-      - name: Stage the PyPI source distribution
+      - name: Verify release versions and check PyPI for duplicates
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
         run: |
-          mkdir pypi-staging
+          set -euo pipefail
+
+          python - <<'PY'
+          import os
+          import re
+          import tomllib
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          if not tag.startswith("v"):
+              raise SystemExit(f"Expected a version tag beginning with 'v'; got {tag!r}")
+
+          tag_version = tag[1:]
+          if not re.fullmatch(r"\d+\.\d+\.\d+", tag_version):
+              raise SystemExit(
+                  f"Tag {tag!r} is not a simple semantic version such as v2.1.1"
+              )
+
+          pyproject_path = Path("pypi/pyproject.toml")
+          pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+          package_name = pyproject["project"]["name"]
+          package_version = pyproject["project"]["version"]
+
+          app_source = Path("app.py").read_text(encoding="utf-8")
+          app_match = re.search(
+              r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']',
+              app_source,
+              re.MULTILINE,
+          )
+          if not app_match:
+              raise SystemExit("Could not find APP_VERSION in app.py")
+          app_version = app_match.group(1)
+
+          setup_source = Path("setup.iss").read_text(encoding="utf-8")
+          setup_match = re.search(
+              r'^\s*#define\s+AppVersion\s+["\']([^"\']+)["\']',
+              setup_source,
+              re.MULTILINE,
+          )
+          if not setup_match:
+              raise SystemExit('Could not find #define AppVersion "..." in setup.iss')
+          installer_version = setup_match.group(1)
+
+          versions = {
+              "Git tag": tag_version,
+              "pypi/pyproject.toml": package_version,
+              "app.py APP_VERSION": app_version,
+              "setup.iss AppVersion": installer_version,
+          }
+
+          for label, version in versions.items():
+              print(f"{label}: {version}")
+
+          mismatches = {
+              label: version
+              for label, version in versions.items()
+              if version != tag_version
+          }
+          if mismatches:
+              detail = ", ".join(f"{key}={value}" for key, value in mismatches.items())
+              raise SystemExit(
+                  f"Release version mismatch. Tag is {tag_version}; mismatches: {detail}. "
+                  "Update all version values before creating/pushing the tag."
+              )
+
+          # PyPI does not allow replacing a published distribution/version.
+          # Fail before building/uploading if this release version already exists.
+          normalized_name = re.sub(r"[-_.]+", "-", package_name).lower()
+          version_url = (
+              f"https://pypi.org/pypi/{normalized_name}/{package_version}/json"
+          )
+          request = urllib.request.Request(
+              version_url,
+              headers={"User-Agent": "ARB-Universal-IDE-release-check"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  if response.status == 200:
+                      raise SystemExit(
+                          f"PyPI already contains {package_name} {package_version}. "
+                          "Do not reuse this version. Bump the package/app/installer "
+                          "versions and create a new tag."
+                      )
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise SystemExit(
+                      f"Could not verify whether {package_name} {package_version} "
+                      f"exists on PyPI: HTTP {error.code}"
+                  ) from error
+
+          print(
+              f"Version {package_version} is not currently published on PyPI. "
+              "Release version checks passed."
+          )
+          PY
+
+      - name: Stage PyPI package files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pypi-staging
+          test -f app.py
+          test -f dependency_manager.py
+          test -f README.md
+          test -f LICENSE.md
+          test -f pypi/pyproject.toml
+
           cp app.py dependency_manager.py README.md LICENSE.md pypi-staging/
           cp pypi/pyproject.toml pypi-staging/pyproject.toml
 
-      - name: Build package
+      - name: Build Python distributions
+        shell: bash
         run: |
-          python -m pip install --upgrade pip build
+          set -euo pipefail
+          python -m pip install --upgrade pip build twine
           python -m build pypi-staging --outdir dist-pypi
+          python -m twine check --strict dist-pypi/*
 
-      - name: Publish to PyPI
+      - name: Upload PyPI distributions as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pypi-distributions
+          path: dist-pypi/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ------------------------------------------------------------
+  # 3. Publish the already-built distributions to PyPI
+  # ------------------------------------------------------------
+  publish-pypi:
+    name: Publish package to PyPI
+    runs-on: ubuntu-latest
+    needs: build-pypi
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment:
+      name: pypi
+      url: https://pypi.org/project/arb-universal-ide/
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download validated PyPI distributions
+        uses: actions/download-artifact@v8
+        with:
+          name: pypi-distributions
+          path: dist-pypi
+
+      - name: Publish distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist-pypi/
+          print-hash: true
+          verbose: true
+          # Intentionally do not set skip-existing. A duplicate version should
+          # fail loudly rather than silently publishing an old distribution.
 
-  publish-sourceforge-frs:
+  # ------------------------------------------------------------
+  # 4. Mirror the Windows installer and README to SourceForge
+  # ------------------------------------------------------------
+  publish-sourceforge:
+    name: Upload release to SourceForge
     needs: build-windows
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
-    timeout-minutes: 15
-    steps:
-      - name: Check out release documentation
-        uses: actions/checkout@v5
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    permissions:
+      contents: read
 
-      - name: Download Windows installer
-        uses: actions/download-artifact@v4
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v8
         with:
           name: windows-installer
           path: release-artifact
 
-      - name: Configure SourceForge FRS SSH
-        shell: bash
+      - name: Upload installer and README to SourceForge
         env:
-          SSH_KEY: ${{ secrets.SF_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${SSH_KEY:-}" ]]; then
-            echo "::error::Repository secret SF_SSH_KEY is missing or empty."
-            exit 1
-          fi
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
-          chmod 600 "$HOME/.ssh/id_ed25519"
-          ssh-keyscan -H frs.sourceforge.net >> "$HOME/.ssh/known_hosts" 2>/dev/null
-          chmod 644 "$HOME/.ssh/known_hosts"
-
-      - name: Upload installer and README to SourceForge FRS
-        shell: bash
-        env:
+          SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
           SF_USERNAME: ${{ secrets.SF_USERNAME }}
           SF_PROJECT: ${{ secrets.SF_PROJECT }}
-          TAG_NAME: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -z "${SF_USERNAME:-}" || -z "${SF_PROJECT:-}" ]]; then
-            echo "::error::Set SF_USERNAME (SourceForge login) and SF_PROJECT (project UNIX name) repository secrets."
+          if [[ -z "${SF_SSH_KEY}" || -z "${SF_USERNAME}" || -z "${SF_PROJECT}" ]]; then
+            echo "Missing SourceForge secrets. Configure SF_SSH_KEY, SF_USERNAME and SF_PROJECT."
             exit 1
           fi
 
-          if [[ ! -f release-artifact/ARB_Universal_IDE.exe ]]; then
-            echo "::error::The Windows installer artifact was not downloaded."
-            exit 1
-          fi
+          test -f release-artifact/ARB_Universal_IDE.exe
+          test -f README.md
 
-          SSH_CMD="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20"
-          RELEASE_DEST="${SF_USERNAME}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/${TAG_NAME}/"
-          ROOT_DEST="${SF_USERNAME}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SF_SSH_KEY" | tr -d '\r' > ~/.ssh/id_sourceforge
+          chmod 600 ~/.ssh/id_sourceforge
+          ssh-keyscan -H frs.sourceforge.net >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
-          # FRS outages are outside GitHub Actions. Retry transient connectivity,
-          # but report a clear failure rather than silently claiming publication.
-          uploaded=0
-          for attempt in 1 2 3; do
-            echo "SourceForge FRS upload attempt ${attempt}/3..."
-            if rsync -avz --mkpath --timeout=45 -e "$SSH_CMD" \
-              release-artifact/ARB_Universal_IDE.exe README.md "$RELEASE_DEST"; then
-              uploaded=1
-              break
-            fi
-            if [[ "$attempt" -lt 3 ]]; then
-              echo "::warning::SourceForge FRS upload failed; retrying in 20 seconds."
-              sleep 20
-            fi
-          done
+          SSH_COMMAND="ssh -i ${HOME}/.ssh/id_sourceforge -o IdentitiesOnly=yes -o BatchMode=yes"
+          REMOTE_VERSION_DIR="/home/frs/project/${SF_PROJECT}/${RELEASE_TAG}"
+          REMOTE_PROJECT_DIR="/home/frs/project/${SF_PROJECT}"
 
-          if [[ "$uploaded" -ne 1 ]]; then
-            echo "::error::SourceForge File Release System is unreachable or rejected the upload. Check SourceForge service status, SF_USERNAME, SF_PROJECT, SSH-key permissions, and release-directory access."
-            exit 1
-          fi
+          # Create the tagged release folder before rsync uploads the files.
+          ssh -i ~/.ssh/id_sourceforge -o IdentitiesOnly=yes -o BatchMode=yes \
+            "${SF_USERNAME}@frs.sourceforge.net" \
+            "mkdir -p '${REMOTE_VERSION_DIR}'"
 
-          rsync -avz --mkpath --timeout=45 -e "$SSH_CMD" README.md "$ROOT_DEST"
-          echo "SourceForge FRS publication completed."
+          rsync -avz -e "$SSH_COMMAND" \
+            release-artifact/ARB_Universal_IDE.exe README.md \
+            "${SF_USERNAME}@frs.sourceforge.net:${REMOTE_VERSION_DIR}/"
+
+          rsync -avz -e "$SSH_COMMAND" \
+            README.md \
+            "${SF_USERNAME}@frs.sourceforge.net:${REMOTE_PROJECT_DIR}/"
