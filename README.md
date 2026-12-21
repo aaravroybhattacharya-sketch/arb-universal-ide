@@ -16,7 +16,7 @@ ARB Universal IDE is a desktop coding workspace that generates, saves, runs and 
 - **GitHub:** https://github.com/aaravroybhattacharya-sketch/arb-universal-ide
 - **Releases:** https://github.com/aaravroybhattacharya-sketch/arb-universal-ide/releases
 - **PyPI:** https://pypi.org/project/arb-universal-ide/
-
+- **SourceForge** https://sourceforge.net/projects/arb-universal-ide
 ---
 
 ## What's new in v2.1.0
